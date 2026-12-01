@@ -178,40 +178,36 @@ pub async fn update_profile(
 
     if should_refresh && (!automatic || !defer_active_profile_update(uid).await) {
         logging!(info, Type::Config, "[订阅更新] 更新内核配置");
-        match CoreManager::global().update_config_forced().await {
-            Ok(outcome) if outcome.is_valid() => {
-                logging!(info, Type::Config, "[订阅更新] 更新成功");
-                handle::Handle::refresh_clash();
-            }
-            Ok(outcome) => {
-                let message = outcome.to_string();
-                logging!(error, Type::Config, "[订阅更新] 更新失败: {}", message);
-                if is_mannual_trigger {
-                    handle::Handle::notice_message("update_failed", message.clone());
-                }
-                if let Some((profile, content)) = previous_profile.as_ref()
-                    && let Err(error) = restore_profile_update(uid, profile, content).await
-                {
-                    bail!("{message}; 更新前订阅恢复失败: {error}");
-                }
-                bail!(message);
-            }
-            Err(err) => {
-                logging!(error, Type::Config, "[订阅更新] 更新失败: {}", err);
-                if is_mannual_trigger {
-                    handle::Handle::notice_message("update_failed", format!("{err}"));
-                }
-                if let Some((profile, content)) = previous_profile.as_ref()
-                    && let Err(restore_error) = restore_profile_update(uid, profile, content).await
-                {
-                    return Err(anyhow!("{err}; 更新前订阅恢复失败: {restore_error}"));
-                }
-                return Err(err);
-            }
-        }
+        apply_profile_update(uid, previous_profile.as_ref(), is_mannual_trigger).await?;
     }
 
     Ok(())
+}
+
+async fn apply_profile_update(
+    uid: &String,
+    previous_profile: Option<&(PrfItem, String)>,
+    notify_failure: bool,
+) -> Result<()> {
+    let error = match CoreManager::global().update_config_forced().await {
+        Ok(outcome) if outcome.is_valid() => {
+            logging!(info, Type::Config, "[订阅更新] 更新成功");
+            handle::Handle::refresh_clash();
+            return Ok(());
+        }
+        Ok(outcome) => anyhow!("{}", outcome),
+        Err(error) => error,
+    };
+    logging!(error, Type::Config, "[订阅更新] 更新失败: {}", error);
+    if notify_failure {
+        handle::Handle::notice_message("update_failed", error.to_string());
+    }
+    if let Some((profile, content)) = previous_profile
+        && let Err(restore_error) = restore_profile_update(uid, profile, content).await
+    {
+        return Err(anyhow!("{error}; 更新前订阅恢复失败: {restore_error}"));
+    }
+    Err(error)
 }
 
 async fn restore_profile_update(uid: &String, profile: &PrfItem, content: &String) -> Result<()> {
