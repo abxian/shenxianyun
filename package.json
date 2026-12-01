@@ -1,6 +1,6 @@
 {
   "name": "clash-verge",
-  "version": "2.5.62",
+  "version": "2.5.63",
   "license": "GPL-3.0-only",
   "scripts": {
     "prepare": "husky || true",
