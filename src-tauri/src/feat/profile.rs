@@ -135,7 +135,11 @@ pub async fn update_profile(
     // profile immediately even while connected.
     let automatic = !ignore_auto_update;
     if automatic && defer_active_profile_update(uid).await {
-        logging!(info, Type::Config, "Deferring timer update for the connected profile {uid}");
+        logging!(
+            info,
+            Type::Config,
+            "Deferring timer update for the connected profile {uid}"
+        );
         return Ok(());
     }
     logging!(info, Type::Config, "[订阅更新] 开始更新订阅 {}", uid);

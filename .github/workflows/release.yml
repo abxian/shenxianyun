@@ -369,9 +369,16 @@ jobs:
             *) exit 1 ;;
           esac
           apt-get install -y --no-install-recommends \
-            build-essential "$cross_compiler" ca-certificates curl file git jq patchelf pkg-config python3 rpm xz-utils unzip libssl-dev \
+            build-essential "$cross_compiler" ca-certificates curl file git jq patchelf pkg-config python3 rpm xz-utils unzip libssl-dev
+          # Resolve against an empty target database. Never install foreign Python/GI tools on the host.
+          mkdir -p /opt/target-root /tmp/target-debs/partial
+          touch /tmp/target-status
+          apt-get -o APT::Architecture="$PACKAGE_ARCH" -o Dir::State::status=/tmp/target-status \
+            -o Dir::Cache::archives=/tmp/target-debs -o Acquire::Retries=4 \
+            --download-only --no-install-recommends -y install \
             "libxslt1.1:$PACKAGE_ARCH" "libwebkit2gtk-4.1-dev:$PACKAGE_ARCH" \
             "libayatana-appindicator3-dev:$PACKAGE_ARCH" "libssl-dev:$PACKAGE_ARCH" "librsvg2-dev:$PACKAGE_ARCH"
+          for pkg in /tmp/target-debs/*.deb; do dpkg-deb -x "$pkg" /opt/target-root; done
 
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -426,14 +433,20 @@ jobs:
 
       - name: Build for Linux
         run: |
+          case "${{ matrix.arch }}" in
+            arm64) triple=aarch64-linux-gnu; target=AARCH64_UNKNOWN_LINUX_GNU ;;
+            armhf) triple=arm-linux-gnueabihf; target=ARMV7_UNKNOWN_LINUX_GNUEABIHF ;;
+            *) exit 1 ;;
+          esac
+          root=/opt/target-root
+          libs=$root/usr/lib/$triple
           export PKG_CONFIG_ALLOW_CROSS=1
-          if [ "${{ matrix.target }}" == "aarch64-unknown-linux-gnu" ]; then
-            export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig/:$PKG_CONFIG_PATH
-            export PKG_CONFIG_SYSROOT_DIR=/
-          elif [ "${{ matrix.target }}" == "armv7-unknown-linux-gnueabihf" ]; then
-            export PKG_CONFIG_PATH=/usr/lib/arm-linux-gnueabihf/pkgconfig/:$PKG_CONFIG_PATH
-            export PKG_CONFIG_SYSROOT_DIR=/
-          fi
+          export PKG_CONFIG_LIBDIR="$libs/pkgconfig:$root/usr/share/pkgconfig"
+          export PKG_CONFIG_SYSROOT_DIR="$root"
+          export "CARGO_TARGET_${target}_RUSTFLAGS=-Lnative=$libs -Lnative=$root/lib/$triple -Clink-arg=-Wl,-rpath-link,$libs:$root/lib/$triple"
+          pkg-config --modversion webkit2gtk-4.1 gtk+-3.0 openssl
+          export OPENSSL_LIB_DIR="$libs" OPENSSL_INCLUDE_DIR="$root/usr/include"
+          export TARGET_CFLAGS="--sysroot=$root -I$root/usr/include/$triple"
           pnpm build --target ${{ matrix.target }}
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
