@@ -98,3 +98,10 @@ sudo python3 /vol1/1000/docker-projects/shenxianyun-release-sync/nas-sync-releas
 更新清单和版本 API 一致。失败即保持待处理，按 manifest.json 恢复旧文件，
 仅撤回本次新增别名，必要时回退模板并重新加载。仅 NAS 成功日志、CI、
 HEAD、首尾 Range 或历史版本目录均不构成验收。Windows 真机安装另记。
+
+## v2.6.0 起的双通道发布（#628）
+
+- 固定运行时由 src-tauri/webview2.{x64,arm64}.json 选定。build.rs 依据实际 Windows 打包配置启用 fixed_webview2。两个运行时均用神仙云公钥，架构与通道必须匹配，缓存分开并在启动安装前再次验签。v2.5.63 旧内置版首次升级需手动覆盖。
+- Release 所有构建和签名完成、Latest 指向目标 tag 后再运行 Updater CI。核对 update.json、update-proxy.json、update-fixed-webview2.json 和 update-fixed-webview2-proxy.json。两个正式清单版本、URL、签名和原 .sig 均需核对。
+- 同步器先发布普通包与内置版、带 tag 的 updater/ 包与签名，最后依次切换 update-fixed-webview2.json 和 update.json。回退两个清单和别名时保留已被客户端引用的版本化文件。架构、签名或通道异常就停止。
+- 先验证新清单及其中所有 URL，再更新官网版本数据。验证固定版 x64/ARM64 的手动、静默、缓存、断网恢复、换架构和错签拒绝路径。无对应设备时单独记录未覆盖项。

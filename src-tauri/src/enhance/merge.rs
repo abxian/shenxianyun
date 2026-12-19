@@ -24,14 +24,16 @@ pub fn use_merge(merge: &Mapping, config: Mapping) -> Mapping {
 
     deep_merge(&mut config, Value::from(merge));
 
-    config.as_mapping().cloned().unwrap_or_else(|| {
+    if let Value::Mapping(map) = config {
+        map
+    } else {
         logging!(
             error,
             Type::Core,
             "Failed to convert merged config to mapping, using empty mapping"
         );
         Mapping::new()
-    })
+    }
 }
 
 #[test]

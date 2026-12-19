@@ -16,25 +16,14 @@ async function resolveUpdater() {
   const options = { owner: context.repo.owner, repo: context.repo.repo }
   const github = getOctokit(process.env.GITHUB_TOKEN)
 
-  const { data: tags } = await github.rest.repos.listTags({
-    ...options,
-    per_page: 10,
-    page: 1,
-  })
-
-  // get the latest publish tag
-  const tag = tags.find((t) => t.name.startsWith('v'))
-
-  console.log(tag)
-  console.log()
-
-  const { data: latestRelease } = await github.rest.repos.getReleaseByTag({
-    ...options,
-    tag: tag.name,
-  })
+  const { data: latestRelease } =
+    await github.rest.repos.getLatestRelease(options)
+  const tag = { name: latestRelease.tag_name }
+  if (!/^v\d+\.\d+\.\d+$/.test(tag.name))
+    throw new Error('Expected a stable release')
 
   const updateData = {
-    name: tag.name,
+    version: tag.name.slice(1),
     notes: await resolveUpdateLog(tag.name).catch(() =>
       resolveUpdateLogDefault().catch(() => 'No changelog available'),
     ),

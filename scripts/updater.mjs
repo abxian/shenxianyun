@@ -52,7 +52,10 @@ async function resolveUpdater() {
   const preReleaseRegex = /^(alpha|beta|rc|pre)$/i // Matches exact alpha/beta/rc/pre tags
 
   // Get the latest stable tag and pre-release tag
-  const stableTag = tags.find((t) => stableTagRegex.test(t.name))
+  const { data: latest } = await github.rest.repos.getLatestRelease(options)
+  const stableTag = { name: latest.tag_name }
+  if (!stableTagRegex.test(stableTag.name))
+    throw new Error('Expected a stable release')
   const preReleaseTag = tags.find((t) => preReleaseRegex.test(t.name))
 
   console.log('All tags:', tags.map((t) => t.name).join(', '))

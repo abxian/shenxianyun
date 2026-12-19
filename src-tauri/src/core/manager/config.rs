@@ -143,6 +143,8 @@ impl CoreManager {
         match self.reload_config(path).await {
             Ok(_) => {
                 Config::runtime().await.apply();
+                #[cfg(target_os = "macos")]
+                crate::utils::resolve::dns::sync_public_dns().await;
                 logging!(info, Type::Core, "Configuration applied");
                 Ok(())
             }
@@ -155,6 +157,8 @@ impl CoreManager {
                 match self.restart_core().await {
                     Ok(_) => {
                         Config::runtime().await.apply();
+                        #[cfg(target_os = "macos")]
+                        crate::utils::resolve::dns::sync_public_dns().await;
                         logging!(info, Type::Core, "Configuration applied after restart");
                         Ok(())
                     }

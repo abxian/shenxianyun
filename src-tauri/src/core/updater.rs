@@ -43,11 +43,82 @@ fn check_download_cancelled() -> Result<()> {
     Ok(())
 }
 
+#[cfg(fixed_webview2)]
+const DUFS_UPDATE_ENDPOINTS: &[&str] = &[
+    "https://sxy.52nm.de:5443/sxy/update-fixed-webview2.json",
+    "https://sxy.sxnn.de:5443/sxy/update-fixed-webview2.json",
+];
+#[cfg(fixed_webview2)]
+const GITHUB_UPDATE_ENDPOINTS: &[&str] = &[
+    "https://gh-proxy.org/https://github.com/abxian/shenxianyun/releases/download/updater/update-fixed-webview2-proxy.json",
+    "https://github.com/abxian/shenxianyun/releases/download/updater/update-fixed-webview2.json",
+];
+
+const fn manifest_name() -> &'static str {
+    if cfg!(fixed_webview2) {
+        "update-fixed-webview2.json"
+    } else {
+        "update.json"
+    }
+}
+
+fn matches_installer(url: &reqwest::Url, arch: &str, fixed: bool) -> bool {
+    let Some(file) = url.path_segments().and_then(Iterator::last) else {
+        return false;
+    };
+    let suffix = if fixed {
+        "_fixed_webview2-setup.exe"
+    } else {
+        "-setup.exe"
+    };
+    file.ends_with(&format!("_{arch}{suffix}"))
+}
+
+pub(crate) fn check_channel(update: &Update) -> Result<()> {
+    if cfg!(target_os = "windows") {
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else if cfg!(target_arch = "x86") {
+            "x86"
+        } else {
+            "x64"
+        };
+        if !matches_installer(&update.download_url, arch, cfg!(fixed_webview2)) {
+            return Err(anyhow!("更新包架构或 WebView2 类型不匹配"));
+        }
+    }
+    Ok(())
+}
+
+fn verify_cache(bytes: &[u8], update: &Update, app: &AppHandle) -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use minisign_verify::{PublicKey, Signature};
+    check_channel(update)?;
+    let config = app.config();
+    let key = config
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|v| v.get("pubkey"))
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| anyhow!("missing updater key"))?;
+    let decoded = STANDARD.decode(key)?;
+    let sig = STANDARD.decode(&update.signature)?;
+    PublicKey::decode(std::str::from_utf8(&decoded)?)?.verify(
+        bytes,
+        &Signature::decode(std::str::from_utf8(&sig)?)?,
+        true,
+    )?;
+    Ok(())
+}
+
+#[cfg(not(fixed_webview2))]
 const DUFS_UPDATE_ENDPOINTS: &[&str] = &[
     "https://sxy.52nm.de:5443/sxy/update.json",
     "https://sxy.sxnn.de:5443/sxy/update.json",
     "http://114.80.36.225:5011/sxy/update.json",
 ];
+#[cfg(not(fixed_webview2))]
 const GITHUB_UPDATE_ENDPOINTS: &[&str] = &[
     "https://gh-proxy.org/https://github.com/abxian/shenxianyun/releases/download/updater/update-proxy.json",
     "https://github.com/abxian/shenxianyun/releases/download/updater/update.json",
@@ -122,6 +193,22 @@ fn emit_update_progress(
     );
 }
 
+fn is_newer_stable(remote: &str, expected: &str) -> bool {
+    let parse = |s: &str| -> Option<[u64; 3]> {
+        let mut parts = s.split('.');
+        let mut triple = [0; 3];
+        for value in &mut triple {
+            let part = parts.next()?;
+            if !part.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            *value = part.parse().ok()?;
+        }
+        parts.next().is_none().then_some(triple)
+    };
+    matches!((parse(remote), parse(expected)), (Some(new), Some(old)) if new > old)
+}
+
 fn normalize_update_version(version: &str) -> Option<&str> {
     let trimmed = version.trim();
     let normalized = trimmed.strip_prefix('v').unwrap_or(trimmed);
@@ -144,7 +231,7 @@ pub(crate) fn discovered_update_endpoint(base: &str) -> Option<reqwest::Url> {
     {
         return None;
     }
-    let path = format!("{}/sxy/update.json", url.path().trim_end_matches('/'));
+    let path = format!("{}/sxy/{}", url.path().trim_end_matches('/'), manifest_name());
     url.set_path(&path);
     Some(url)
 }
@@ -182,9 +269,12 @@ async fn download_verified_update(
     .map_err(anyhow::Error::msg)?
     .ok_or_else(|| anyhow!("{} update metadata has no applicable update", source.label()))?;
 
+    check_channel(&update)?;
     let remote_version = normalize_update_version(&update.version)
         .ok_or_else(|| anyhow!("{} update metadata has an invalid version", source.label()))?;
-    if remote_version != expected_version {
+    // A stable release may supersede the one shown by the check dialog.
+    // Never cross channels, accept a downgrade, or silently switch to a prerelease.
+    if remote_version != expected_version && !is_newer_stable(remote_version, expected_version) {
         return Err(anyhow!(
             "{} update version mismatch: expected {}, got {}",
             source.label(),
@@ -359,7 +449,10 @@ struct UpdateCacheMeta {
 
 impl SilentUpdater {
     fn cache_dir() -> Result<PathBuf> {
-        Ok(dirs::app_home_dir()?.join("update_cache"))
+        Ok(dirs::app_home_dir()?
+            .join("update_cache")
+            .join(manifest_name())
+            .join(std::env::consts::ARCH))
     }
 
     fn write_cache(bytes: &[u8], version: &str) -> Result<()> {
@@ -546,6 +639,11 @@ impl SilentUpdater {
             return false;
         }
 
+        if let Err(err) = verify_cache(&bytes, &update, app_handle) {
+            logging!(warn, Type::System, "Discarding mismatched cached installer: {err}");
+            Self::delete_cache();
+            return false;
+        }
         let version = update.version.clone();
         logging!(info, Type::System, "Installing cached update v{version} at startup...");
 
@@ -752,6 +850,7 @@ impl SilentUpdater {
             }
         };
 
+        check_channel(&update)?;
         let version = update.version.clone();
         logging!(info, Type::System, "Silent updater: update available: v{version}");
 
@@ -941,5 +1040,32 @@ mod tests {
         assert!(InteractiveUpdateGuard::acquire().is_err());
         drop(guard);
         assert!(InteractiveUpdateGuard::acquire().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::matches_installer;
+    #[test]
+    fn only_accept_newer_stable() {
+        assert!(super::is_newer_stable("2.6.0", "2.5.63"));
+        for version in ["2.5.62", "2.6.0-rc", "2.6", "x", "2.5.63"] {
+            assert!(!super::is_newer_stable(version, "2.5.63"));
+        }
+    }
+    #[test]
+    fn reject_cross_channel_and_arch() -> anyhow::Result<()> {
+        for (arch, other) in [("x64", "arm64"), ("arm64", "x64")] {
+            for fixed in [false, true] {
+                let kind = if fixed { "_fixed_webview2" } else { "" };
+                let url = reqwest::Url::parse(&format!(
+                    "https://example.org/sxy/updater/v2.6.0-Clash.Verge_2.6.0_{arch}{kind}-setup.exe"
+                ))?;
+                assert!(matches_installer(&url, arch, fixed));
+                assert!(!matches_installer(&url, other, fixed));
+                assert!(!matches_installer(&url, arch, !fixed));
+            }
+        }
+        Ok(())
     }
 }

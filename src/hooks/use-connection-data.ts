@@ -242,8 +242,17 @@ const flushPendingMessage = () => {
   }
 
   lastFlushAt = Date.now()
-  connectionSummary = mergeConnectionSummary(payload)
-  notifySummaryListeners()
+  if (
+    connectionSummary.proxyUploadTotal !== payload.proxyUploadTotal ||
+    connectionSummary.proxyDownloadTotal !== payload.proxyDownloadTotal ||
+    connectionSummary.uploadTotal !== (payload.uploadTotal ?? 0) ||
+    connectionSummary.downloadTotal !== (payload.downloadTotal ?? 0) ||
+    connectionSummary.activeConnectionCount !==
+      (payload.connections?.length ?? 0)
+  ) {
+    connectionSummary = mergeConnectionSummary(payload)
+    notifySummaryListeners()
+  }
 
   if (connectionListeners.size === 0) return
 

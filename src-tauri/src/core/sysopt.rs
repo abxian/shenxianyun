@@ -183,6 +183,12 @@ impl Sysopt {
         let apply_steps = proxy_apply_steps(sys.enable, auto.enable);
 
         tokio::task::spawn_blocking(move || -> Result<()> {
+            #[cfg(target_os = "macos")]
+            if Sysproxy::get_system_proxy().is_ok_and(|actual| actual == sys)
+                && Autoproxy::get_auto_proxy().is_ok_and(|actual| actual == auto)
+            {
+                return Ok(());
+            }
             for step in apply_steps {
                 match step {
                     ProxyApplyStep::Autoproxy => auto.set_auto_proxy()?,

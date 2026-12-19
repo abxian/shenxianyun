@@ -21,6 +21,7 @@ use crate::{
 use clash_verge_logging::{Type, logging, logging_error};
 use clash_verge_signal;
 
+#[cfg(target_os = "macos")]
 pub mod dns;
 pub mod scheme;
 pub mod window;
@@ -62,6 +63,38 @@ pub fn resolve_setup_async() {
             init_core_manager().await;
             init_system_proxy().await;
             init_system_proxy_guard().await;
+            #[cfg(target_os = "macos")]
+            AsyncHandler::spawn(|| async {
+                // Reconcile only on a primary network change (including wake/reconnect).
+                let mut previous = None;
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    if Handle::global().is_exiting() {
+                        break;
+                    }
+                    let Ok(output) = tokio::process::Command::new("/usr/sbin/scutil")
+                        .arg("--nwi")
+                        .output()
+                        .await
+                    else {
+                        continue;
+                    };
+                    if !output.status.success() {
+                        continue;
+                    }
+                    if previous.as_ref() == Some(&output.stdout) {
+                        continue;
+                    }
+                    let verge = Config::verge().await.latest_arc();
+                    if verge.enable_system_proxy.unwrap_or_default()
+                        && sysopt::Sysopt::global().update_sysproxy().await.is_err()
+                    {
+                        continue;
+                    }
+                    dns::sync_public_dns().await;
+                    previous = Some(output.stdout);
+                }
+            });
         });
 
         let _ = futures::join!(
@@ -87,7 +120,7 @@ pub async fn resolve_reset_async() -> Result<(), anyhow::Error> {
     #[cfg(target_os = "macos")]
     {
         use dns::restore_public_dns;
-        restore_public_dns().await;
+        restore_public_dns().await?;
     }
 
     Ok(())

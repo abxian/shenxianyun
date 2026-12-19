@@ -376,6 +376,29 @@ pub fn remove_task(mode: TaskMode) -> Result<()> {
     ))
 }
 
+// Standard Windows accounts may lack scheduled-task creation rights.
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "Shenxianyun";
+fn user_startup() -> Option<String> {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(RUN_KEY)
+        .ok()?
+        .get_value(RUN_VALUE)
+        .ok()
+}
+
+fn set_user_startup(enable: bool) -> Result<()> {
+    let root = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    if enable {
+        let (key, _) = root.create_subkey(RUN_KEY)?;
+        key.set_value(RUN_VALUE, &format!("\"{}\"", get_exe_path()?.display()))?;
+    } else if user_startup().is_some() {
+        root.open_subkey_with_flags(RUN_KEY, winreg::enums::KEY_SET_VALUE)?
+            .delete_value(RUN_VALUE)?;
+    }
+    Ok(())
+}
+
 pub async fn set_auto_launch(is_enable: bool, is_admin: bool) -> Result<()> {
     let target = if is_admin { TaskMode::Admin } else { TaskMode::User };
     let other = if is_admin { TaskMode::User } else { TaskMode::Admin };
@@ -384,6 +407,9 @@ pub async fn set_auto_launch(is_enable: bool, is_admin: bool) -> Result<()> {
         logging!(warn, Type::Setup, "Failed to cleanup legacy startup shortcuts: {}", err);
     }
 
+    if !is_enable {
+        set_user_startup(false)?;
+    }
     if is_enable {
         if is_admin {
             create_task(target)?;
@@ -397,8 +423,16 @@ pub async fn set_auto_launch(is_enable: bool, is_admin: bool) -> Result<()> {
                     "admin auto-launch task exists; run the app as administrator to remove it before creating a user task"
                 ));
             }
-            create_task(target)?;
+            if let Err(error) = create_task(target) {
+                logging!(
+                    warn,
+                    Type::Setup,
+                    "Using current-user startup instead of scheduled task: {error}"
+                );
+                return set_user_startup(true);
+            }
         }
+        set_user_startup(false)?;
         return Ok(());
     }
 
@@ -429,6 +463,9 @@ pub async fn set_auto_launch(is_enable: bool, is_admin: bool) -> Result<()> {
 }
 
 pub fn is_auto_launch_enabled() -> Result<bool> {
+    if user_startup().is_some() {
+        return Ok(true);
+    }
     if is_task_enabled(TaskMode::Admin)? {
         return Ok(true);
     }

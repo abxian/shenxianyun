@@ -200,6 +200,9 @@ pub async fn check_discovered_app_update(
         .check()
         .await
         .stringify_err()?;
+    if let Some(candidate) = &update {
+        updater::check_channel(candidate).stringify_err()?;
+    }
     Ok(update.map(|update| DiscoveredUpdateMetadata {
         current_version: update.current_version.clone(),
         version: update.version.clone(),

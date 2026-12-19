@@ -54,6 +54,8 @@ class BuildPlanTests(unittest.TestCase):
             "Clash.Verge.app.tar.gz",
             "Clash.Verge.app.tar.gz.sig",
         ]
+        names = list(names) + [f"Clash.Verge_1.2.3_{arch}_fixed_webview2-setup.exe{suffix}"
+                                for arch in ("x64", "arm64") for suffix in ("", ".sig")]
         self.assets = {name: fake_asset(name) for name in names}
         base = "https://github.com/abxian/shenxianyun/releases/download/v1.2.3"
         self.update_data = {

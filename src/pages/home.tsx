@@ -72,7 +72,7 @@ import { ControllerViewer } from '@/components/setting/mods/controller-viewer'
 import { TunnelsViewer } from '@/components/setting/mods/tunnels-viewer'
 import { WebUIViewer } from '@/components/setting/mods/web-ui-viewer'
 import { useClash } from '@/hooks/use-clash'
-import { useConnectionData } from '@/hooks/use-connection-data'
+import { useConnectionSummaryData } from '@/hooks/use-connection-data'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
@@ -178,6 +178,7 @@ import {
   PRESENCE_STATE_DEBOUNCE_MS,
   shouldSendPresence,
 } from '@/services/presence-throttle'
+import { readSubscriptionBody } from '@/services/subscription-body'
 import {
   createSubscriptionMonitor,
   type SubscriptionMonitor,
@@ -834,7 +835,7 @@ const delayRank = (proxy: IProxyItem, groupName = '') => {
 
 const HomePage = () => {
   const { verge, patchVerge, mutateVerge } = useVerge()
-  const { response: connectionResponse } = useConnectionData()
+  const { response: connectionResponse } = useConnectionSummaryData()
   const { clash, patchClash } = useClash()
   const { profiles, current, mutateProfiles } = useProfiles()
   const { proxies, clashConfig, refreshAll, refreshClashConfig, refreshProxy } =
@@ -1492,7 +1493,7 @@ const HomePage = () => {
           response.status,
         )
       }
-      const content = await response.text()
+      const content = await readSubscriptionBody(response)
       if (!content.trim()) throw new Error('受管订阅内容为空')
       return content
     },
@@ -2905,6 +2906,11 @@ const HomePage = () => {
     const hasNewTraffic =
       totals.upload > counter.observed.upload ||
       totals.download > counter.observed.download
+    if (
+      totals.upload === counter.observed.upload &&
+      totals.download === counter.observed.download
+    )
+      return
     const observed = observeManagedTraffic(counter, totals)
     // 核心累计值回退通常表示核心重启。旧累计值必须先成功补报，不能被新基线覆盖。
     if (observed.reset) return
@@ -3798,6 +3804,33 @@ const HomePage = () => {
     setBusy(true)
     setModeOverride(value)
     try {
+      // Never enter GLOBAL with the core's default DIRECT/REJECT selection.
+      const global = proxies?.global as IProxyGroupItem | undefined
+      if (
+        value === 'global' &&
+        global &&
+        (!global.now || ['DIRECT', 'REJECT'].includes(global.now))
+      ) {
+        const target =
+          global.all?.find((item) =>
+            proxies?.groups?.some(
+              (group: IProxyGroupItem) => group.name === item.name,
+            ),
+          ) ??
+          global.all?.find(
+            (item) =>
+              ![
+                'DIRECT',
+                'REJECT',
+                'REJECT-DROP',
+                'PASS',
+                'COMPATIBLE',
+              ].includes(item.name),
+          )
+        if (!target) throw new Error('没有可用的全局代理节点，已保留当前模式')
+        const { selectNodeForGroup } = await import('tauri-plugin-mihomo-api')
+        await selectNodeForGroup('GLOBAL', target.name)
+      }
       await patchClashMode(value)
       // 控制器在模式切换后会短暂刷新，立即读取可能得到
       // no.url.provided.local。延迟重试，但不把读取抖动当成切换失败。

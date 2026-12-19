@@ -114,6 +114,9 @@ jobs:
           - macOS Apple 芯片：[神仙云.dmg](https://sxy.52nm.de:5443/sxy/%E7%A5%9E%E4%BB%99%E4%BA%91.dmg)
           - macOS Intel 芯片：[神仙云-Intel.dmg](https://sxy.52nm.de:5443/sxy/%E7%A5%9E%E4%BB%99%E4%BA%91-Intel.dmg)
 
+          - 内置 WebView2：[Windows x64](https://sxy.52nm.de:5443/sxy/%E7%A5%9E%E4%BB%99%E4%BA%91-WebView2.exe) · [Windows ARM64](https://sxy.52nm.de:5443/sxy/%E7%A5%9E%E4%BB%99%E4%BA%91-ARM64-WebView2.exe)
+          - v2.5.63 内置版用户请手动下载相同架构的内置版覆盖安装一次。自 v2.6.0 起，内置版和普通版各自升级。
+
           ## GitHub 下载（本版本）
 
           | 系统 | 下载 |
@@ -346,8 +349,8 @@ jobs:
             target: armv7-unknown-linux-gnueabihf
             arch: armhf
     runs-on: ${{ matrix.os }}
-    # Use a clean Jammy filesystem for multiarch package resolution.
-    container: mcr.microsoft.com/powershell@sha256:62300a213a9293916333df2b014cd3a8f22fb0b0b65f2bb446aaf436bcf8c868
+    # Resolve both architectures from the same Debian archive (including security updates).
+    container: debian:bookworm
     defaults:
       run:
         shell: bash
@@ -358,24 +361,15 @@ jobs:
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          cat > /tmp/cross-ubuntu.list << EOF
-          deb [arch=amd64] https://mirrors.edge.kernel.org/ubuntu jammy main universe
-          deb [arch=amd64] https://mirrors.edge.kernel.org/ubuntu jammy-updates main universe
-          deb [arch=amd64] https://mirrors.edge.kernel.org/ubuntu jammy-security main universe
-          deb [arch=$PACKAGE_ARCH] https://ports.ubuntu.com/ubuntu-ports jammy main universe
-          deb [arch=$PACKAGE_ARCH] https://ports.ubuntu.com/ubuntu-ports jammy-updates main universe
-          deb [arch=$PACKAGE_ARCH] https://ports.ubuntu.com/ubuntu-ports jammy-security main universe
-          EOF
           dpkg --add-architecture "$PACKAGE_ARCH"
-          apt_options=(-o Dir::Etc::sourcelist=/tmp/cross-ubuntu.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=4)
-          apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+          apt-get -o Acquire::Retries=4 -o APT::Update::Error-Mode=any update
           case "$PACKAGE_ARCH" in
             arm64) cross_compiler=g++-aarch64-linux-gnu ;;
             armhf) cross_compiler=g++-arm-linux-gnueabihf ;;
             *) exit 1 ;;
           esac
-          apt-get "${apt_options[@]}" install -y --no-install-recommends \
-            build-essential "$cross_compiler" ca-certificates curl file git jq patchelf pkg-config python3 rpm xz-utils \
+          apt-get install -y --no-install-recommends \
+            build-essential "$cross_compiler" ca-certificates curl file git jq patchelf pkg-config python3 rpm xz-utils unzip libssl-dev \
             "libxslt1.1:$PACKAGE_ARCH" "libwebkit2gtk-4.1-dev:$PACKAGE_ARCH" \
             "libayatana-appindicator3-dev:$PACKAGE_ARCH" "libssl-dev:$PACKAGE_ARCH" "librsvg2-dev:$PACKAGE_ARCH"
 
@@ -435,10 +429,10 @@ jobs:
           export PKG_CONFIG_ALLOW_CROSS=1
           if [ "${{ matrix.target }}" == "aarch64-unknown-linux-gnu" ]; then
             export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig/:$PKG_CONFIG_PATH
-            export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-linux-gnu/
+            export PKG_CONFIG_SYSROOT_DIR=/
           elif [ "${{ matrix.target }}" == "armv7-unknown-linux-gnueabihf" ]; then
             export PKG_CONFIG_PATH=/usr/lib/arm-linux-gnueabihf/pkgconfig/:$PKG_CONFIG_PATH
-            export PKG_CONFIG_SYSROOT_DIR=/usr/arm-linux-gnueabihf/
+            export PKG_CONFIG_SYSROOT_DIR=/
           fi
           pnpm build --target ${{ matrix.target }}
         env:

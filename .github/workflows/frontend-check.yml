@@ -20,6 +20,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Check NAS release plans
+        run: python3 scripts/test-nas-webview.py
+
       - name: Verify native update and core-stop recovery
         run: python3 scripts/test-client-recovery-core.py
 
@@ -132,7 +135,7 @@ jobs:
 
       - name: Verify endpoint discovery and updater fallback
         if: steps.check_frontend.outputs.frontend == 'true'
-        run: node --test scripts/test-endpoint-failover.mjs scripts/test-updater-fallback.mjs
+        run: node --experimental-strip-types --test scripts/test-pc260.mjs scripts/test-endpoint-failover.mjs scripts/test-updater-fallback.mjs
 
       - name: Run presence throttle tests
         if: steps.check_frontend.outputs.frontend == 'true'

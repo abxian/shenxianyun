@@ -5,6 +5,7 @@ import {
   saveManagedAuth,
   type ManagedAuth,
 } from './managed-subscription'
+import { readSubscriptionBody } from './subscription-body'
 
 export const RELAY_BASE = 'https://ll.sxnn.de'
 export const RELAY_TENANT = 'sxnn'
@@ -223,7 +224,9 @@ export const fetchSubscriptionWithRelay = async (
     },
     body: '{}',
   })
-  const data = (await response.json()) as { ok?: boolean; content?: string }
+  const data = JSON.parse(
+    await readSubscriptionBody(response, 16 * 1024 * 1024),
+  ) as { ok?: boolean; content?: string }
   if (!response.ok || !data.ok || typeof data.content !== 'string')
     return new Response('', {
       status: response.status >= 400 ? response.status : 502,

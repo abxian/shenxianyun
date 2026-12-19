@@ -217,18 +217,25 @@ class DelayManager {
       const url = this.getUrl(group)
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
-      // 设置超时处理, delay = 0 为超时
-      // 给内核多留 2s 缓冲：内核自身已按 timeout 计时，若 JS 定时器在边界处抢先
-      // resolve，会把其实已测出结果的可用节点误报成“超时”。让内核结果优先。
-      const timeoutPromise = new Promise<ProxyDelay>((resolve) => {
-        setTimeout(() => resolve({ delay: 0 }), timeout + 2000)
+      const attempt = async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          return await Promise.race([
+            delayProxyByName(name, url, timeout),
+            new Promise<ProxyDelay>((resolve) => {
+              timer = setTimeout(() => resolve({ delay: 0 }), timeout + 2000)
+            }),
+          ])
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      const first = await attempt().catch((error: unknown) => {
+        if (/timeout|timed out|超时/i.test(String(error))) return { delay: 0 }
+        throw error
       })
-
-      // 使用Promise.race来实现超时控制
-      const result = await Promise.race([
-        delayProxyByName(name, url, timeout),
-        timeoutPromise,
-      ])
+      const result =
+        first.delay === 0 || first.delay >= timeout ? await attempt() : first
 
       // 确保至少显示500ms的加载动画
       const elapsedTime = Date.now() - startTime

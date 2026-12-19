@@ -18,7 +18,7 @@ import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-SHA = '3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8'
+SHA = 'af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0'
 TARGETS = {
     'x86_64-pc-windows-msvc': ('windows', 'amd64'),
     'i686-pc-windows-msvc': ('windows', '386'),
@@ -70,7 +70,7 @@ def main():
         return
     patch = ROOT / 'scripts/mihomo/proxy-traffic.patch'
     digest = hashlib.sha256(patch.read_bytes()).hexdigest()
-    work = ROOT / 'node_modules/.verge/proxy-core' / digest[:16]
+    work = ROOT / 'node_modules/.verge/proxy-core' / (SHA[:12] + '-' + digest[:16])
     work.mkdir(parents=True, exist_ok=True)
     def run(command, **kw):
         return subprocess.check_call(command, cwd=work, **kw)

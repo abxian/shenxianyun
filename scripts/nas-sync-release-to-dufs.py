@@ -369,6 +369,35 @@ def verify_webview(path: Path) -> None:
         raise SyncError(f"WebView2 signature verification failed: {path.name}")
 
 
+def fixed_plan(tag, assets, manifest, public_base, staging):
+    """Publish only signed, immutable assets and a separate Windows-only manifest."""
+    version = tag[1:]
+    if manifest.get("version") != version:
+        raise SyncError("fixed updater version mismatch")
+    platforms = manifest.get("platforms", {})
+    if set(platforms) != {"windows-x86_64", "windows-aarch64"}:
+        raise SyncError("fixed updater requires both native architectures")
+    result = json.loads(json.dumps(manifest))
+    files = []
+    for arch, (_, name) in zip(WEBVIEW, webview_assets(version, assets)):
+        key = "windows-x86_64" if arch == "x64" else "windows-aarch64"
+        entry = result["platforms"][key]
+        if updater_asset_name(entry["url"], tag=tag) != name or not entry["signature"].strip():
+            raise SyncError(f"incorrect WebView2 channel or architecture: {key}")
+        entry["url"] = f"{public_base.rstrip('/')}/updater/{tag}-{name}"
+        for part in (name, name + ".sig"):
+            files.append(PublishFile(staging / "downloads" / part, Path("updater") / f"{tag}-{part}", part))
+    return files, result
+
+
+def verify_manifest_signatures(staging, manifest, tag):
+    for entry in manifest["platforms"].values():
+        name = urllib.parse.unquote(entry["url"].rsplit("/", 1)[1]).removeprefix(tag + "-")
+        path = staging / "downloads" / name
+        if Path(str(path) + ".sig").read_text().strip() != entry["signature"].strip():
+            raise SyncError(f"updater signature mismatch: {name}")
+
+
 def build_plan(
     *,
     tag: str,
@@ -394,6 +423,8 @@ def build_plan(
         "darwin-intel",
         "darwin-x86_64",
     }
+    if version_tuple(tag) >= (2, 6, 0):
+        required_platforms.add("windows-aarch64")
     missing_platforms = sorted(required_platforms - platforms.keys())
     if missing_platforms:
         raise SyncError(
@@ -415,6 +446,12 @@ def build_plan(
         if not isinstance(signature, str) or not signature.strip():
             raise SyncError(f"updater platform has no signature: {platform}")
         source_name = updater_asset_name(url, tag=tag)
+        if "_fixed_webview2" in source_name:
+            raise SyncError("fixed asset in standard channel")
+        if platform in ("win64", "windows-x86_64", "windows-aarch64"):
+            arch = "arm64" if platform == "windows-aarch64" else "x64"
+            if source_name != f"Clash.Verge_{version}_{arch}-setup.exe":
+                raise SyncError("wrong architecture in standard updater")
         if source_name not in release_assets:
             raise SyncError(f"updater references missing Release asset: {source_name}")
         needed_assets.add(source_name)
@@ -705,6 +742,18 @@ def main() -> int:
         staging=staging,
     )
 
+    fixed = None
+    if version_tuple(tag) >= (2, 6, 0):
+        fixed_asset = updater_assets.get("update-fixed-webview2.json")
+        if not fixed_asset:
+            raise SyncError("missing fixed updater")
+        raw_fixed = download_asset_bytes(fixed_asset, download_mirror=args.download_mirror,
+                                         retries=args.retries, timeout=args.timeout)
+        extra, fixed = fixed_plan(tag, release_assets, json.loads(raw_fixed), args.public_base, staging)
+        publish_files.extend(extra)
+        publish_files.append(PublishFile(staging / "publish" / "update-fixed-webview2.json",
+                                         Path("update-fixed-webview2.json"), "updater/update-fixed-webview2.json"))
+
     print(f"Repository: {REPOSITORY}")
     print(f"Release: {tag}")
     print(f"Current Dufs version: {current or 'none'}")
@@ -743,6 +792,12 @@ def main() -> int:
                 )
             for _, name in webview_assets(tag[1:], release_assets):
                 verify_webview(staging / "downloads" / name)
+            if fixed:
+                verify_manifest_signatures(staging, fixed, tag)
+                verify_manifest_signatures(staging, rewritten_update, tag)
+                (staging / "publish").mkdir(exist_ok=True)
+                (staging / "publish" / "update-fixed-webview2.json").write_text(
+                    json.dumps(fixed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             backup_dir = publish_atomically(
                 dufs_root=args.dufs_root,
                 backup_root=args.backup_root,

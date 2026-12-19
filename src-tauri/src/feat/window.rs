@@ -135,13 +135,12 @@ async fn clean_with_core_timeout(stop_timeout: Duration) -> bool {
     // DNS恢复（仅macOS）
     let dns_task = tokio::task::spawn(async {
         #[cfg(target_os = "macos")]
-        match timeout(
-            Duration::from_millis(1000),
-            crate::utils::resolve::dns::restore_public_dns(),
-        )
-        .await
-        {
-            Ok(_) => {
+        match timeout(Duration::from_secs(6), crate::utils::resolve::dns::restore_public_dns()).await {
+            Ok(Err(err)) => {
+                logging!(warn, Type::Window, "DNS恢复失败: {err}");
+                false
+            }
+            Ok(Ok(())) => {
                 logging!(info, Type::Window, "DNS设置已恢复");
                 true
             }

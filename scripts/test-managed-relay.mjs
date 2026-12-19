@@ -25,10 +25,15 @@ globalThis.relayTestStorage = {
     saved = v
   },
 }
-const source = js.replace(
-  /import\s*\{[^}]+\}\s*from\s*['"]\.\/managed-subscription['"];?/,
-  'const { loadManagedAuth, saveManagedAuth } = globalThis.relayTestStorage;',
-)
+const source = js
+  .replace(
+    './subscription-body',
+    new URL('../src/services/subscription-body.ts', import.meta.url).href,
+  )
+  .replace(
+    /import\s*\{[^}]+\}\s*from\s*['"]\.\/managed-subscription['"];?/,
+    'const { loadManagedAuth, saveManagedAuth } = globalThis.relayTestStorage;',
+  )
 const mod = await import(
   'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
 )

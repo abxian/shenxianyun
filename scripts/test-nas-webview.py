@@ -36,6 +36,24 @@ class WebViewPlan(unittest.TestCase):
                     self.plan({k:v for k,v in self.assets.items() if k != missing})
         self.assertNotIn("webview", json.dumps(update))
 
+    def test_fixed_plan_is_separate(self):
+        tag = "v1.2.3"
+        channels = {}
+        for arch, key in (("x64", "windows-x86_64"), ("arm64", "windows-aarch64")):
+            name = f"Clash.Verge_1.2.3_{arch}_fixed_webview2-setup.exe"
+            channels[key] = dict(url=f"https://github.com/abxian/shenxianyun/releases/download/{tag}/{name}",
+                                 signature="fixture")
+        def plan():
+            return sync["fixed_plan"](tag, self.assets, dict(version="1.2.3", platforms=channels),
+                                      "https://example.org/sxy", Path("."))
+        files, output = plan()
+        self.assertEqual(len(files), 4)
+        for value in output["platforms"].values():
+            self.assertIn("/sxy/updater/v1.2.3-", value["url"])
+        channels["windows-x86_64"] = channels["windows-aarch64"]
+        with self.assertRaises(sync["SyncError"]):
+            plan()
+
     def test_pinned_key(self):
         config = json.loads((HERE.parent / "src-tauri/tauri.conf.json").read_text())
         self.assertEqual(base64.b64decode(config["plugins"]["updater"]["pubkey"]).splitlines()[1].decode(),
