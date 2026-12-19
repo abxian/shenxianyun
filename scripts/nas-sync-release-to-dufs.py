@@ -10,6 +10,9 @@ aliases and update.json.  It is intentionally locked to abxian/shenxianyun.
 from __future__ import annotations
 
 import argparse
+import base64
+import ctypes
+import ctypes.util
 import fcntl
 import hashlib
 import json
@@ -319,6 +322,53 @@ def updater_asset_name(url: str, *, tag: str) -> str:
     return name
 
 
+# Tauri updater public key (src-tauri/tauri.conf.json). Rotate only with the client.
+TAURI_KEY = "RWQWLnR5fPZMbT63p8QUkKk0MoxkTIaNpqBVHZFGIXHXCuCzgUrpnS7L"
+WEBVIEW = {"x64": "神仙云-WebView2.exe", "arm64": "神仙云-ARM64-WebView2.exe"}
+
+
+def webview_assets(version, assets):
+    for arch, alias in WEBVIEW.items():
+        name = f"Clash.Verge_{version}_{arch}_fixed_webview2-setup.exe"
+        for part in (name, name + ".sig"):
+            if part not in assets or not isinstance(assets[part].get("size"), int) or assets[part]["size"] <= 0:
+                raise SyncError(f"missing or empty WebView2 artifact: {part}")
+            expected_sha256(assets[part])
+        yield alias, name
+
+
+def verify_webview(path: Path) -> None:
+    # Tauri emits base64-wrapped Minisign signatures, with Ed25519 over BLAKE2b.
+    lib = ctypes.util.find_library("sodium")
+    if not lib:
+        raise SyncError("WebView2 verification requires libsodium")
+    sodium = ctypes.CDLL(lib)
+    if sodium.sodium_init() < 0:
+        raise SyncError("libsodium initialization failed")
+    verify = sodium.crypto_sign_verify_detached
+    verify.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_ulonglong, ctypes.c_char_p]
+    key = base64.b64decode(TAURI_KEY, validate=True)
+    try:
+        lines = base64.b64decode(Path(str(path) + ".sig").read_bytes().strip(), validate=True).splitlines()
+        if len(lines) != 4 or not lines[2].startswith(b"trusted comment: "):
+            raise ValueError("invalid Minisign format")
+        packet = base64.b64decode(lines[1], validate=True)
+        global_sig = base64.b64decode(lines[3], validate=True)
+    except ValueError as exc:
+        raise SyncError(f"invalid WebView2 signature: {path.name}") from exc
+    if (len(packet) != 74 or packet[:2] != b"ED" or packet[2:10] != key[2:10]
+            or len(global_sig) != 64 or len(key) != 42):
+        raise SyncError(f"unexpected WebView2 key or signature: {path.name}")
+    with path.open("rb") as stream:
+        digest = hashlib.blake2b()
+        for block in iter(lambda: stream.read(CHUNK_SIZE), b""):
+            digest.update(block)
+    comment = packet[10:] + lines[2].removeprefix(b"trusted comment: ")
+    if (verify(packet[10:], digest.digest(), 64, key[10:]) != 0
+            or verify(global_sig, comment, len(comment), key[10:]) != 0):
+        raise SyncError(f"WebView2 signature verification failed: {path.name}")
+
+
 def build_plan(
     *,
     tag: str,
@@ -433,6 +483,10 @@ def build_plan(
             ),
         ),
     ]
+
+    for alias, name in webview_assets(version, release_assets):
+        aliases.append((alias, release_assets[name]))
+        needed_assets.add(name + ".sig")
 
     for source_name in list(needed_assets):
         signature_name = source_name + ".sig"
@@ -607,6 +661,10 @@ def main() -> int:
         raise SyncError("only a published, non-prerelease Release may be synchronized")
     release_assets = index_assets(release)
 
+    for _, name in webview_assets(tag[1:], release_assets):
+        if release_assets[name]["browser_download_url"] not in (release.get("body") or ""):
+            raise SyncError(f"Release body missing WebView2 download: {name}")
+
     updater_release = fetch_json(
         f"{API_ROOT}/repos/{REPOSITORY}/releases/tags/updater",
         timeout=args.timeout,
@@ -683,6 +741,8 @@ def main() -> int:
                     retries=args.retries,
                     timeout=args.timeout,
                 )
+            for _, name in webview_assets(tag[1:], release_assets):
+                verify_webview(staging / "downloads" / name)
             backup_dir = publish_atomically(
                 dufs_root=args.dufs_root,
                 backup_root=args.backup_root,
@@ -692,6 +752,7 @@ def main() -> int:
                 update_data=rewritten_update,
             )
             print(f"SUCCESS: {tag} published; backup: {backup_dir}")
+            print("Pending acceptance: verify website links and both public WebView2 SHA-256 values.")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
         try:

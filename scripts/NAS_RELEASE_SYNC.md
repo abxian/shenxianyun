@@ -79,3 +79,22 @@ sudo python3 /vol1/1000/docker-projects/shenxianyun-release-sync/nas-sync-releas
 4. 公网文件大小/SHA-256 与 GitHub Release 一致；
 5. 客户端检查更新和安装包下载正常；
 6. 把备份路径、脚本输出和客户端验收结果回写 Trilium。
+
+## Windows 内置 WebView2 必验项（#627，2026-12-19）
+
+正式版和同版本补发均要求 x64、ARM64 两个 fixed_webview2 安装包与对应 .sig。
+发版前读 Trilium 客户端 08、11 和最近变更，运行 python3 scripts/test-nas-webview.py。
+对照正式 tag、GitHub Latest、正文两条链接及附件。NAS 必须有 libsodium，
+同步器会核对大小、SHA-256、Tauri 公钥及签名。密钥轮换须同步核对客户端公钥。
+缺包、缺签名、验签失败或正文缺链接都要中止。普通版和自动更新保留原路径。
+
+| 原包架构 | Dufs /sxy/ 文件名 |
+| --- | --- |
+| x64 | 神仙云-WebView2.exe |
+| ARM64 | 神仙云-ARM64-WebView2.exe |
+
+上线后在 vpn-web 仓库运行 python3 ops/verify-webview.py vX.Y.Z。
+必须从官网当前下载区取得两链接并全文核对 GitHub 摘要。再次确认普通版、
+更新清单和版本 API 一致。失败即保持待处理，按 manifest.json 恢复旧文件，
+仅撤回本次新增别名，必要时回退模板并重新加载。仅 NAS 成功日志、CI、
+HEAD、首尾 Range 或历史版本目录均不构成验收。Windows 真机安装另记。
