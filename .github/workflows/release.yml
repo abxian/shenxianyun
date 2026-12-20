@@ -440,6 +440,13 @@ jobs:
           esac
           root=/opt/target-root
           libs=$root/usr/lib/$triple
+          # Debian's absolute development symlinks may escape a relocated sysroot.
+          # Resolve the target D-Bus SONAME here so -ldbus-1 cannot select the static archive.
+          dbus=$(find "$root/lib/$triple" "$libs" -name 'libdbus-1.so.0.*' -type f -print -quit)
+          test -s "$dbus"
+          ln -sfn "$dbus" "$libs/libdbus-1.so"
+          printf 'int main(void) { return 0; }\n' | "$triple-gcc" --sysroot="$root" -L"$libs" -Wl,-rpath-link,"$libs:$root/lib/$triple" -x c - -Wl,--no-as-needed -ldbus-1 -o /tmp/dbus-link
+          readelf -d /tmp/dbus-link | grep -F 'Shared library: [libdbus-1.so.0]'
           export PKG_CONFIG_ALLOW_CROSS=1
           export PKG_CONFIG_LIBDIR="$libs/pkgconfig:$root/usr/share/pkgconfig"
           export PKG_CONFIG_SYSROOT_DIR="$root"
