@@ -443,7 +443,7 @@ jobs:
           export PKG_CONFIG_ALLOW_CROSS=1
           export PKG_CONFIG_LIBDIR="$libs/pkgconfig:$root/usr/share/pkgconfig"
           export PKG_CONFIG_SYSROOT_DIR="$root"
-          export "CARGO_TARGET_${target}_RUSTFLAGS=-Lnative=$libs -Lnative=$root/lib/$triple -Clink-arg=-Wl,-rpath-link,$libs:$root/lib/$triple"
+          export "CARGO_TARGET_${target}_RUSTFLAGS=-Clink-arg=--sysroot=$root -Lnative=$libs -Lnative=$root/lib/$triple -Clink-arg=-Wl,-rpath-link,$libs:$root/lib/$triple"
           pkg-config --modversion webkit2gtk-4.1 gtk+-3.0 openssl
           export OPENSSL_LIB_DIR="$libs" OPENSSL_INCLUDE_DIR="$root/usr/include"
           export TARGET_CFLAGS="--sysroot=$root -I$root/usr/include/$triple"
