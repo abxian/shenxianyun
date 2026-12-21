@@ -5,7 +5,6 @@ import {
   CheckCircleRounded,
   CloudSyncRounded,
   DeleteRounded,
-  DnsRounded,
   ErrorRounded,
   KeyRounded,
   LanRounded,
@@ -47,7 +46,6 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { relaunch } from '@tauri-apps/plugin-process'
@@ -59,6 +57,7 @@ import { getBaseConfig, getVersion } from 'tauri-plugin-mihomo-api'
 import { BasePage, type DialogRef } from '@/components/base'
 import { GlassPowerButton } from '@/components/home/glass-power-button'
 import { GlassUpdateNotice } from '@/components/home/glass-update-notice'
+import { NetworkSettings } from '@/components/home/network-settings'
 import { NodeSelectionPanel } from '@/components/home/node-selection-panel'
 import {
   SubscriptionRefreshNotice,
@@ -560,52 +559,6 @@ type SelfCheckItem = {
   fixing?: boolean
 }
 
-// 抗污染默认 DNS（与官方 clash verge 默认一致）：fake-ip + 可信 DoH，
-// 解决「直连域名被 DNS 污染导致证书/打不开」的问题。单页版开启 DNS 覆写时写入。
-const DEFAULT_DNS_CONFIG = {
-  enable: true,
-  listen: ':53',
-  'enhanced-mode': 'fake-ip',
-  'fake-ip-range': '198.18.0.1/16',
-  'fake-ip-filter-mode': 'blacklist',
-  'prefer-h3': false,
-  'respect-rules': false,
-  'use-hosts': false,
-  'use-system-hosts': false,
-  ipv6: true,
-  // blacklist 模式：命中者「不」走 fake-ip，拿真实 IP。
-  // 关键：geosite:cn 让所有国内域名拿真实 IP，否则系统代理下国内直连域名
-  // 会被解析成无效 fake-ip(198.18.x.x) 而打不开。
-  'fake-ip-filter': [
-    'geosite:cn',
-    'geosite:private',
-    '*.lan',
-    '*.local',
-    '*.arpa',
-    'time.*.com',
-    'ntp.*.com',
-    '+.market.xiaomi.com',
-    'localhost.ptlogin2.qq.com',
-    '*.msftncsi.com',
-    'www.msftconnecttest.com',
-    'api.sxnn.de',
-  ],
-  'default-nameserver': ['system', '223.6.6.6', '8.8.8.8'],
-  nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-  fallback: [],
-  'proxy-server-nameserver': [
-    'https://doh.pub/dns-query',
-    'https://dns.alidns.com/dns-query',
-    'tls://223.5.5.5',
-  ],
-  'fallback-filter': {
-    geoip: true,
-    'geoip-code': 'CN',
-    ipcidr: ['240.0.0.0/4', '0.0.0.0/32'],
-    domain: ['+.google.com', '+.facebook.com', '+.youtube.com'],
-  },
-}
-
 class AccessCodeStateError extends Error {
   constructor(
     message: string,
@@ -824,13 +777,6 @@ const getNodeDelay = (proxy: IProxyItem, groupName = '') => {
     : -1
   if (testedDelay >= 0) return testedDelay
   return proxy.history?.slice(-1)[0]?.delay ?? -1
-}
-
-const delayRank = (proxy: IProxyItem, groupName = '') => {
-  const delay = getNodeDelay(proxy, groupName)
-  if (delay > 0 && delay < DELAY_TIMEOUT) return delay
-  if (delay === 0 || delay >= DELAY_TIMEOUT) return DELAY_TIMEOUT + 1
-  return Number.MAX_SAFE_INTEGER
 }
 
 const HomePage = () => {
@@ -1082,7 +1028,7 @@ const HomePage = () => {
       (nodeGroup?.all || []).filter(
         (proxy) => !['DIRECT', 'REJECT'].includes(proxy.name),
       ),
-      (node) => delayRank(node, nodeGroup?.name),
+      () => 0,
     )
   }, [nodeGroup, delaySortTick])
 
@@ -1210,7 +1156,7 @@ const HomePage = () => {
   )
   const allowLanOn = clash?.['allow-lan'] ?? false
   const externalControllerOn = verge?.enable_external_controller ?? false
-  const dnsOverwriteOn = verge?.enable_dns_settings ?? false
+
   const proxyGuardOn = verge?.enable_proxy_guard ?? true
   const importantStatus = homeStatusMessage(status)
   const nodeSelectLabel = mode === 'global' ? '选择全局节点' : '选择节点'
@@ -3883,7 +3829,7 @@ const HomePage = () => {
       setDelaySortTick((tick) => tick + 1)
       await refreshProxy()
       setStatus(
-        '连通性测试完成：节点名后显示数字(毫秒)即代表连接正常，已按速度排序',
+        '连通性测试完成：节点名后显示数字(毫秒)即代表连接正常，可切换到低延迟排序',
       )
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
@@ -4723,9 +4669,15 @@ const HomePage = () => {
       }
     }
 
-    // 「修复网络」：关 DNS 覆写（fake-ip 会把国内域名解析坏）+ 模式回 rule + 重启内核
+    // Apply the recommended policy persistently before restarting.
     const fixNetwork = async () => {
-      await invoke('apply_dns_config', { apply: false }).catch(() => {})
+      await patchVerge({
+        enable_dns_settings: false,
+        network_dns_mode: 'smart',
+        network_ipv4_only: false,
+        network_capture: 'auto',
+        network_doh: '',
+      })
       await patchClashMode('rule').catch(() => {})
       await restartCore()
       await refreshClashConfig?.().catch(() => {})
@@ -4763,19 +4715,18 @@ const HomePage = () => {
     }
 
     // 国内站点：经核心混合端口访问国内站，等同浏览器开代理时的真实路径。
-    // 开了 DNS 覆写(fake-ip)时，国内直连域名会被解析成无效 fake-ip 而打不开。
-    const domesticOk = await probe('https://www.baidu.com', true)
+    const domesticOk =
+      (await probe('https://www.baidu.com', true)) ||
+      (await probe('https://www.qq.com', true))
     if (domesticOk) {
       set('domestic', 'ok', '经代理可访问国内站点')
     } else {
       set(
         'domestic',
         'fail',
-        dnsOverwriteOn
-          ? '国内站点打不开（DNS 覆写 fake-ip 把直连域名解析坏了）'
-          : '国内站点打不开（多为全局模式或规则问题）',
+        '两个国内站点均未连接，请检查网络、分流及 DNS',
         fixNetwork,
-        '修复网络',
+        '恢复推荐 DNS 和规则模式',
       )
     }
 
@@ -4801,7 +4752,7 @@ const HomePage = () => {
             ? '外网可访问，但出口 IP 查询站均超时/被限，稍后重试可显示'
             : '经代理无法访问外网（核心 / 节点 / DNS 异常）',
           g ? undefined : fixNetwork,
-          g ? undefined : '修复网络',
+          g ? undefined : '恢复推荐 DNS 和规则模式',
         )
       }
     } else if (egress.cc === 'CN') {
@@ -4935,7 +4886,13 @@ const HomePage = () => {
       await sendClientPresence(false).catch(() => undefined)
       await patchVerge({ enable_tun_mode: false }).catch(() => {})
       await toggleSystemProxy(false).catch(() => {})
-      await invoke('apply_dns_config', { apply: false }).catch(() => {})
+      await patchVerge({
+        enable_dns_settings: false,
+        network_dns_mode: 'smart',
+        network_ipv4_only: false,
+        network_capture: 'auto',
+        network_doh: '',
+      })
       await patchClashMode('rule').catch(() => {})
 
       Object.keys(localStorage)
@@ -5069,29 +5026,6 @@ const HomePage = () => {
       await patchClash({ 'allow-lan': checked })
       await refreshClashConfig()
       setStatus(checked ? '局域网连接已开启' : '局域网连接已关闭')
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
-  })
-
-  const toggleDnsOverwrite = useLockFn(async (checked: boolean) => {
-    setBusy(true)
-    try {
-      if (checked) {
-        // 单页版没有 DNS 设置页，首次开启时写入一份抗污染默认 DNS（fake-ip + 可信 DoH）
-        const exists = await invoke<boolean>('check_dns_config_exists').catch(
-          () => false,
-        )
-        if (!exists) {
-          await invoke('save_dns_config', { dnsConfig: DEFAULT_DNS_CONFIG })
-        }
-      }
-      await patchVerge({ enable_dns_settings: checked })
-      await invoke('apply_dns_config', { apply: checked })
-      await refreshClashConfig()
-      setStatus(checked ? 'DNS 覆写已开启（抗污染）' : 'DNS 覆写已关闭')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -6147,14 +6081,14 @@ const HomePage = () => {
                   </Paper>
                 ))}
 
+                <NetworkSettings
+                  key={verge ? 'ready' : 'initial'}
+                  verge={verge}
+                  disabled={busy}
+                  save={patchVerge}
+                  proxyUrl={proxyUrl}
+                />
                 {[
-                  {
-                    icon: <DnsRounded sx={{ color: '#7c5cff' }} />,
-                    title: 'DNS 覆写（抗污染）',
-                    desc: '遇到直连网址打不开/证书报错时开启：用 fake-ip + 可信加密 DNS，避免 DNS 污染。',
-                    checked: dnsOverwriteOn,
-                    onChange: toggleDnsOverwrite,
-                  },
                   {
                     icon: <LanRounded sx={{ color: '#12a87f' }} />,
                     title: '局域网连接',

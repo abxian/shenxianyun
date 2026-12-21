@@ -142,6 +142,13 @@ fn determine_update_flags(patch: &IVerge) -> UpdateFlags {
     if restart_core_needed {
         update_flags.insert(UpdateFlags::RESTART_CORE);
     }
+    if patch.network_dns_mode.is_some()
+        || patch.network_doh.is_some()
+        || patch.network_ipv4_only.is_some()
+        || patch.network_capture.is_some()
+    {
+        update_flags.insert(UpdateFlags::CLASH_CONFIG);
+    }
     if tun_mode.is_some() {
         update_flags.insert(UpdateFlags::CLASH_CONFIG | UpdateFlags::GROUP_SYS_TRAY);
     }

@@ -932,6 +932,10 @@ interface IVergeConfig {
   enable_silent_start?: boolean
   enable_system_proxy?: boolean
   enable_global_hotkey?: boolean
+  network_dns_mode?: string
+  network_doh?: string
+  network_ipv4_only?: boolean
+  network_capture?: string
   enable_dns_settings?: boolean
   proxy_auto_config?: boolean
   pac_file_content?: string

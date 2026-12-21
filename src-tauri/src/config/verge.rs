@@ -101,6 +101,10 @@ pub struct IVerge {
     pub enable_bypass_check: Option<bool>,
 
     /// enable dns settings - this controls whether dns_config.yaml is applied
+    pub network_dns_mode: Option<String>,
+    pub network_doh: Option<String>,
+    pub network_ipv4_only: Option<bool>,
+    pub network_capture: Option<String>,
     pub enable_dns_settings: Option<bool>,
 
     /// always use default bypass
@@ -551,6 +555,10 @@ impl IVerge {
         patch!(tray_inline_outbound_modes);
         patch!(enable_auto_light_weight_mode);
         patch!(auto_light_weight_minutes);
+        patch!(network_dns_mode);
+        patch!(network_doh);
+        patch!(network_ipv4_only);
+        patch!(network_capture);
         patch!(enable_dns_settings);
         patch!(home_cards);
         patch!(enable_external_controller);
