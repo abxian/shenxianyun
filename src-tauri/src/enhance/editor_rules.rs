@@ -1,13 +1,14 @@
 use serde_yaml_ng::{Mapping, Sequence, Value};
 use std::collections::HashSet;
 
+const RECOVERY_DIRECT: &str = "DOMAIN-SUFFIX,010199.xyz,DIRECT";
 const API_DIRECT: &str = "DOMAIN,api.sxnn.de,DIRECT";
 
 // Run after subscription scripts: homepage edits must survive subscription refreshes.
 // Both keys were written by older editors; neither is a Mihomo runtime field.
 pub fn apply(config: &mut Mapping, edits: &Mapping) -> Result<(), String> {
     let mut custom = Sequence::new();
-    let mut added = HashSet::from([API_DIRECT.to_owned()]);
+    let mut added = HashSet::from([API_DIRECT.to_owned(), RECOVERY_DIRECT.to_owned()]);
     for key in ["prepend-rules", "append-rules"] {
         if let Some(value) = edits.get(key) {
             let rules = value.as_sequence().ok_or_else(|| format!("{key} must be a list"))?;
@@ -30,8 +31,8 @@ pub fn apply(config: &mut Mapping, edits: &Mapping) -> Result<(), String> {
     // Server-managed services form a leading block. Keep its order and policies
     // (some official hosts deliberately use the proxy group), then add user edits.
     let official_end = existing.iter().take_while(|rule| is_official_rule(rule)).count();
-    let mut rules = vec![Value::String(API_DIRECT.into())];
-    let mut official_seen = HashSet::from([API_DIRECT.to_owned()]);
+    let mut rules = vec![Value::String(API_DIRECT.into()), Value::String(RECOVERY_DIRECT.into())];
+    let mut official_seen = HashSet::from([API_DIRECT.to_owned(), RECOVERY_DIRECT.to_owned()]);
     for rule in &existing[..official_end] {
         let normalized = rule.as_str().map(normalize).unwrap_or_default();
         if official_seen.insert(normalized) {
@@ -69,7 +70,7 @@ fn is_official_rule(rule: &Value) -> bool {
     let value = parts[1].trim_end_matches('.').to_ascii_lowercase();
     match kind.as_str() {
         "DOMAIN" if matches!(value.as_str(), "sxy-api.52nm.de" | "sxy.52nm.de") => true,
-        "DOMAIN" | "DOMAIN-SUFFIX" => ["sxnn.de", "jc116.com"]
+        "DOMAIN" | "DOMAIN-SUFFIX" => ["sxnn.de", "jc116.com", "010199.xyz"]
             .iter()
             .any(|root| value == *root || value.ends_with(&format!(".{root}"))),
         "IP-CIDR" => value == "114.80.36.225/32",
@@ -101,7 +102,7 @@ mod tests {
         assert_eq!(
             config["rules"],
             mapping(
-                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DST-PORT,5443,DIRECT', 'DOMAIN,sxnn.de,Test', 'DOMAIN,www.sxnn.de,Test', 'DOMAIN,sxy.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,sxnn.de,REJECT', 'DOMAIN-SUFFIX,example.com,Test', 'DOMAIN-SUFFIX,acl4.ssr,DIRECT', 'MATCH,Test']"
+                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,010199.xyz,DIRECT', 'DST-PORT,5443,DIRECT', 'DOMAIN,sxnn.de,Test', 'DOMAIN,www.sxnn.de,Test', 'DOMAIN,sxy.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,sxnn.de,REJECT', 'DOMAIN-SUFFIX,example.com,Test', 'DOMAIN-SUFFIX,acl4.ssr,DIRECT', 'MATCH,Test']"
             )?["rules"]
         );
         let once = config.clone();
@@ -120,7 +121,7 @@ mod tests {
         assert_eq!(
             config["rules"],
             mapping(
-                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,jc116.com,DIRECT', 'IP-CIDR,114.80.36.225/32,DIRECT,no-resolve', 'DOMAIN,example.com,Test', 'DOMAIN,evil-sxnn.de,DIRECT', 'DOMAIN,sxnn.de.evil.example,DIRECT', 'DOMAIN-SUFFIX,lan,DIRECT', 'MATCH,Test']"
+                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,010199.xyz,DIRECT', 'DOMAIN-SUFFIX,jc116.com,DIRECT', 'IP-CIDR,114.80.36.225/32,DIRECT,no-resolve', 'DOMAIN,example.com,Test', 'DOMAIN,evil-sxnn.de,DIRECT', 'DOMAIN,sxnn.de.evil.example,DIRECT', 'DOMAIN-SUFFIX,lan,DIRECT', 'MATCH,Test']"
             )?["rules"]
         );
         Ok(())
@@ -137,7 +138,7 @@ mod tests {
         assert_eq!(
             config["rules"],
             mapping(
-                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,example.com,DIRECT', 'IP-CIDR,192.0.2.0/24,Test', 'DOMAIN-SUFFIX,de,DIRECT', 'MATCH,Test']"
+                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,010199.xyz,DIRECT', 'DOMAIN-SUFFIX,example.com,DIRECT', 'IP-CIDR,192.0.2.0/24,Test', 'DOMAIN-SUFFIX,de,DIRECT', 'MATCH,Test']"
             )?["rules"]
         );
         assert!(!config.contains_key("prepend-rules"));
@@ -160,7 +161,7 @@ mod tests {
         assert_eq!(
             refreshed["rules"],
             mapping(
-                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN,example.com,Test', 'DOMAIN,updated.example,DIRECT', 'MATCH,Test']"
+                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,010199.xyz,DIRECT', 'DOMAIN,example.com,Test', 'DOMAIN,updated.example,DIRECT', 'MATCH,Test']"
             )?["rules"]
         );
         Ok(())
@@ -172,7 +173,9 @@ mod tests {
         apply(&mut config, &Mapping::new())?;
         assert_eq!(
             config["rules"],
-            mapping("rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN,example.com,Test', 'MATCH,Test']")?["rules"]
+            mapping(
+                "rules: ['DOMAIN,api.sxnn.de,DIRECT', 'DOMAIN-SUFFIX,010199.xyz,DIRECT', 'DOMAIN,example.com,Test', 'MATCH,Test']"
+            )?["rules"]
         );
         assert!(apply(&mut config, &mapping("prepend-rules: invalid")?).is_err());
         assert!(apply(&mut config, &mapping("prepend-rules: [123]")?).is_err());

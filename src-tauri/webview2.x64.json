@@ -27,6 +27,7 @@
       "endpoints": [
         "https://sxy.52nm.de:5443/sxy/update-fixed-webview2.json",
         "https://sxy.sxnn.de:5443/sxy/update-fixed-webview2.json",
+        "https://sxy.010199.xyz:5443/sxy/update-fixed-webview2.json",
         "https://gh-proxy.org/https://github.com/abxian/shenxianyun/releases/download/updater/update-fixed-webview2-proxy.json",
         "https://github.com/abxian/shenxianyun/releases/download/updater/update-fixed-webview2.json"
       ],

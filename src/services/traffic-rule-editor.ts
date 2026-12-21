@@ -1,6 +1,7 @@
 export const DOMESTIC_API_DIRECT_RULE = 'DOMAIN,api.sxnn.de,DIRECT'
 export const MANAGED_DIRECT_RULES = [
   DOMESTIC_API_DIRECT_RULE,
+  'DOMAIN-SUFFIX,010199.xyz,DIRECT',
   'DOMAIN,sxy-api.52nm.de,DIRECT',
   'DOMAIN,sxy.52nm.de,DIRECT',
 ]

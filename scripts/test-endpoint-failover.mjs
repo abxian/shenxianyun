@@ -58,6 +58,9 @@ test('a cold client reaches the alternate API when the old one fails DNS', async
   assert.equal(api.getApiBase(), alternate)
   assert.ok(api.officialDirectRules().includes('DOMAIN,sxy-api.52nm.de,DIRECT'))
   assert.ok(api.officialDirectRules().includes('DOMAIN,sxy.52nm.de,DIRECT'))
+  assert.ok(
+    api.officialDirectRules().includes('DOMAIN-SUFFIX,010199.xyz,DIRECT'),
+  )
   assert.ok(!api.officialDirectRules().includes('DOMAIN-SUFFIX,52nm.de,DIRECT'))
 })
 
@@ -177,4 +180,17 @@ test('a running client rediscovers an unknown replacement before the cache expir
     api.routeManagedRequest(`${alternate}/managed-sub/test-device`),
     `${future}/managed-sub/test-device`,
   )
+})
+
+test('recovery API handles traffic only for trusted origins when old hosts fail', async () => {
+  const recovery = 'https://sxy-api.010199.xyz:5443'
+  const api = resolver(async (url) => {
+    if (url.startsWith(recovery)) return healthy()
+    throw new Error('offline')
+  })
+  assert.equal(await api.pickApiBase(), recovery)
+  const path = '/api/v2/client/traffic'
+  assert.equal(api.routeManagedRequest(original + path), recovery + path)
+  const unknown = 'https://other.010199.xyz:5443' + path
+  assert.equal(api.routeManagedRequest(unknown), unknown)
 })

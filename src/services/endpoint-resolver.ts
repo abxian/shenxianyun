@@ -18,6 +18,7 @@ export const PINNED_API_BASES = [
 ]
 
 export const ALTERNATE_API_BASE = 'https://sxy-api.52nm.de:5443'
+const RECOVERY_API_BASE = 'https://sxy-api.010199.xyz:5443'
 export const ALTERNATE_DOWNLOAD_BASE = 'https://sxy.52nm.de:5443'
 export const LEGACY_DOWNLOAD_BASE = 'https://sxy.sxnn.de:5443'
 const RETIRED_API_HOSTS = new Set(['sub.jc116.com'])
@@ -34,6 +35,7 @@ const allApiBases = (): string[] => {
         (base) => base.startsWith('https:') && base !== 'https://sxnn.de',
       ),
       ALTERNATE_API_BASE,
+      RECOVERY_API_BASE,
       'https://sxnn.de',
     ]),
   ]
@@ -44,6 +46,7 @@ const PRIMARY_DISCOVERY_URLS = [
   'https://raw.githubusercontent.com/abxian/domain-config/main/manifests/shenxianyun.json',
 ]
 const AUTHORITATIVE_DISCOVERY_URLS = [
+  'https://domains.010199.xyz:5443/v1/shenxianyun.json',
   `${ALTERNATE_DOWNLOAD_BASE}/endpoints.json`,
   'https://raw.githubusercontent.com/abxian/shenxianyun-config/main/endpoints.json',
 ]
@@ -142,6 +145,7 @@ const trustedManagedOrigins = (): Set<string> => {
   const origins = new Set([
     DEFAULT_API_BASE,
     ALTERNATE_API_BASE,
+    RECOVERY_API_BASE,
     'https://sxnn.de',
   ])
   try {
@@ -373,6 +377,8 @@ export const officialDirectRules = (): string[] => {
     if (!url) return []
     const host = new URL(url).hostname
     if (
+      host === '010199.xyz' ||
+      host.endsWith('.010199.xyz') ||
       host === 'sxnn.de' ||
       host.endsWith('.sxnn.de') ||
       /^\d+(?:\.\d+){3}$/.test(host)
@@ -383,6 +389,7 @@ export const officialDirectRules = (): string[] => {
   return [
     'DOMAIN-SUFFIX,jc116.com,DIRECT',
     'DOMAIN-SUFFIX,sxnn.de,DIRECT',
+    'DOMAIN-SUFFIX,010199.xyz,DIRECT',
     ...new Set(hosts),
   ]
 }

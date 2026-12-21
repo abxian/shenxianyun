@@ -47,6 +47,7 @@ fn check_download_cancelled() -> Result<()> {
 const DUFS_UPDATE_ENDPOINTS: &[&str] = &[
     "https://sxy.52nm.de:5443/sxy/update-fixed-webview2.json",
     "https://sxy.sxnn.de:5443/sxy/update-fixed-webview2.json",
+    "https://sxy.010199.xyz:5443/sxy/update-fixed-webview2.json",
 ];
 #[cfg(fixed_webview2)]
 const GITHUB_UPDATE_ENDPOINTS: &[&str] = &[
@@ -116,6 +117,7 @@ fn verify_cache(bytes: &[u8], update: &Update, app: &AppHandle) -> Result<()> {
 const DUFS_UPDATE_ENDPOINTS: &[&str] = &[
     "https://sxy.52nm.de:5443/sxy/update.json",
     "https://sxy.sxnn.de:5443/sxy/update.json",
+    "https://sxy.010199.xyz:5443/sxy/update.json",
     "http://114.80.36.225:5011/sxy/update.json",
 ];
 #[cfg(not(fixed_webview2))]

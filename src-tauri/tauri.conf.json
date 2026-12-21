@@ -35,6 +35,7 @@
       "endpoints": [
         "https://sxy.52nm.de:5443/sxy/update.json",
         "https://sxy.sxnn.de:5443/sxy/update.json",
+        "https://sxy.010199.xyz:5443/sxy/update.json",
         "http://114.80.36.225:5011/sxy/update.json",
         "https://gh-proxy.org/https://github.com/abxian/shenxianyun/releases/download/updater/update-proxy.json",
         "https://github.com/abxian/shenxianyun/releases/download/updater/update.json"

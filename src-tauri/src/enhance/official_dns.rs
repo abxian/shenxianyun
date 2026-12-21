@@ -1,6 +1,6 @@
 use serde_yaml_ng::{Mapping, Value};
 
-const ROOTS: [&str; 2] = ["sxnn.de", "jc116.com"];
+const ROOTS: [&str; 3] = ["sxnn.de", "jc116.com", "010199.xyz"];
 const EXACT_HOSTS: [&str; 2] = ["sxy-api.52nm.de", "sxy.52nm.de"];
 const SERVERS: [&str; 2] = [
     "https://223.5.5.5/dns-query#DIRECT",
@@ -33,6 +33,22 @@ pub fn apply(config: &mut Mapping) -> Result<(), String> {
     let dns = dns.as_mapping_mut().ok_or("dns must be a mapping")?;
     if dns.get("enable").and_then(Value::as_bool) != Some(true) {
         return Ok(());
+    }
+    if dns
+        .get("fake-ip-filter-mode")
+        .and_then(Value::as_str)
+        .unwrap_or("blacklist")
+        == "blacklist"
+    {
+        let filters = dns
+            .entry("fake-ip-filter".into())
+            .or_insert_with(|| Value::Sequence(vec![]));
+        let key = Value::from("+.010199.xyz");
+        if let Some(list) = filters.as_sequence_mut()
+            && !list.contains(&key)
+        {
+            list.push(key);
+        }
     }
     let value = dns
         .entry(Value::from("nameserver-policy"))
@@ -72,11 +88,12 @@ mod tests {
         assert_eq!(config["dns"]["respect-rules"], true);
         assert_eq!(config["dns"]["nameserver"], before["dns"]["nameserver"]);
         let policy = config["dns"]["nameserver-policy"].as_mapping().ok_or("policy")?;
-        assert_eq!(policy.len(), 7);
+        assert_eq!(policy.len(), 8);
         assert!(!policy.contains_key("api.sxnn.de"));
         assert_eq!(policy["sxy-api.52nm.de"][0], SERVERS[0]);
         assert_eq!(policy["sxy.52nm.de"][0], SERVERS[0]);
         assert!(!policy.contains_key("+.52nm.de"));
+        assert_eq!(policy["+.010199.xyz"][0], SERVERS[0]);
         assert_eq!(policy["+.sxnn.de"][0], SERVERS[0]);
         for domain in ["+.example.com", "evil-sxnn.de", "sxnn.de.evil.example"] {
             assert_eq!(policy[domain], before["dns"]["nameserver-policy"][domain]);
