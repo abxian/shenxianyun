@@ -14,11 +14,11 @@ import { cloneHttpRequestInit } from '@/services/http-request-init'
 // 首装和每次启动都先使用国内主域名。其它地址只在国内线路检测失败时兜底，
 // 不能因为响应更快就抢占国内主线路。
 export const PINNED_API_BASES = [
-  'https://api.sxnn.de:5443', // 神仙云1 国内直连
+  'https://sxy-api.010199.xyz:5443', // 神仙云1 国内直连
 ]
 
 export const ALTERNATE_API_BASE = 'https://sxy-api.52nm.de:5443'
-const RECOVERY_API_BASE = 'https://sxy-api.010199.xyz:5443'
+const RECOVERY_API_BASE = 'https://api.sxnn.de:5443'
 export const ALTERNATE_DOWNLOAD_BASE = 'https://sxy.52nm.de:5443'
 export const LEGACY_DOWNLOAD_BASE = 'https://sxy.sxnn.de:5443'
 const RETIRED_API_HOSTS = new Set(['sub.jc116.com'])
@@ -42,11 +42,12 @@ const allApiBases = (): string[] => {
 }
 
 const PRIMARY_DISCOVERY_URLS = [
-  'https://domains.52nm.de:5443/v1/shenxianyun.json',
+  'https://domains.010199.xyz:5443/v1/shenxianyun.json',
   'https://raw.githubusercontent.com/abxian/domain-config/main/manifests/shenxianyun.json',
 ]
 const AUTHORITATIVE_DISCOVERY_URLS = [
-  'https://domains.010199.xyz:5443/v1/shenxianyun.json',
+  'https://domains.52nm.de:5443/v1/shenxianyun.json',
+  'https://sxy.010199.xyz:5443/endpoints.json',
   `${ALTERNATE_DOWNLOAD_BASE}/endpoints.json`,
   'https://raw.githubusercontent.com/abxian/shenxianyun-config/main/endpoints.json',
 ]

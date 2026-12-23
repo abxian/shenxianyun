@@ -15,7 +15,7 @@ const compiled = ts.transpileModule(source, {
   },
 }).outputText
 
-const original = 'https://api.sxnn.de:5443'
+const original = 'https://sxy-api.010199.xyz:5443'
 const alternate = 'https://sxy-api.52nm.de:5443'
 const download = 'https://sxy.52nm.de:5443'
 const manifest = (api = alternate) => ({
@@ -45,6 +45,12 @@ const resolver = (fetch, state = new Map(), now = Date.now) => {
   )
   return api
 }
+
+test('010199 is preferred even with all fallback hosts healthy', async () => {
+  const api = resolver(async () => healthy())
+  assert.equal(api.getApiBase(), original)
+  assert.equal(await api.pickApiBase(), original)
+})
 
 test('a cold client reaches the alternate API when the old one fails DNS', async () => {
   const state = new Map()
@@ -183,7 +189,7 @@ test('a running client rediscovers an unknown replacement before the cache expir
 })
 
 test('recovery API handles traffic only for trusted origins when old hosts fail', async () => {
-  const recovery = 'https://sxy-api.010199.xyz:5443'
+  const recovery = 'https://api.sxnn.de:5443'
   const api = resolver(async (url) => {
     if (url.startsWith(recovery)) return healthy()
     throw new Error('offline')
